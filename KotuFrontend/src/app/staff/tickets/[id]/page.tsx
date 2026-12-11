@@ -132,6 +132,7 @@ export default function StaffTicketDetailPage() {
     <AppShell
       mode="STAFF"
       badge={session?.role}
+      userLabel={session?.label}
       title={ticket ? `Ticket #${ticket.id}` : "Ticket Details"}
       subtitle={
         ticket

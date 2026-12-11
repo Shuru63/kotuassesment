@@ -10,6 +10,7 @@ interface AppShellProps {
   subtitle?: string;
   mode: "CUSTOMER" | "STAFF";
   badge?: string;
+  userLabel?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -19,6 +20,7 @@ export function AppShell({
   subtitle,
   mode,
   badge,
+  userLabel,
   action,
   children,
 }: AppShellProps) {
@@ -56,7 +58,11 @@ export function AppShell({
                 )}
               </div>
               <p className="text-[11px] text-slate-300 truncate">
-                {mode === "STAFF" ? "Operations Console" : "Parent Return Portal"}
+                {userLabel
+                  ? userLabel
+                  : mode === "STAFF"
+                    ? "Operations Console"
+                    : "Parent Return Portal"}
               </p>
             </div>
           </Link>

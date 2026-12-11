@@ -56,6 +56,7 @@ export default function TicketTrackingPage() {
   return (
     <AppShell
       mode="CUSTOMER"
+      userLabel={session?.label}
       title={ticket ? `Return #${ticket.id}` : "Return Status"}
       subtitle={
         ticket ? `${ticket.order_name || `Order #${ticket.order_id}`}` : undefined

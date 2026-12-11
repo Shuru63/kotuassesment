@@ -159,6 +159,7 @@ export default function LodgeReturnPage() {
   return (
     <AppShell
       mode="CUSTOMER"
+      userLabel={session?.label}
       title={order ? `Return ${order.name}` : "Request Return"}
       subtitle="Choose items to return and review your exact GST refund."
     >

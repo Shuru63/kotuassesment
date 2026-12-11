@@ -110,7 +110,7 @@ export function TicketActionsPanel({
             loading={loadingRates}
             onFetch={onFetchRates}
           />
-          {canWarehouseVerify && (
+          {canWarehouseVerify ? (
             <button
               type="button"
               disabled={busy}
@@ -120,6 +120,10 @@ export function TicketActionsPanel({
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>Mark Inspected &amp; Ready for Refund</span>
             </button>
+          ) : (
+            <p className="text-xs text-slate-500">
+              View-only for {role || "STAFF"}: Warehouse or Admin marks inspection complete.
+            </p>
           )}
         </section>
       )}

@@ -124,6 +124,32 @@ export default function StaffLoginPage() {
               {loading ? "Signing in…" : "Sign in"}
             </button>
           </form>
+
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Quick-Fill Role Accounts
+            </p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {[
+                { label: "Support", email: "support@kotu.test", pass: "Support@123" },
+                { label: "Warehouse", email: "warehouse@kotu.test", pass: "Warehouse@123" },
+                { label: "Admin", email: "admin@kotu.test", pass: "Admin@123" },
+              ].map((acct) => (
+                <button
+                  key={acct.label}
+                  type="button"
+                  onClick={() => {
+                    setEmail(acct.email);
+                    setPassword(acct.pass);
+                    setError(null);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 hover:border-[#0F2A44] hover:bg-white transition"
+                >
+                  {acct.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

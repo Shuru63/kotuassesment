@@ -56,6 +56,7 @@ export default function OrdersPage() {
   return (
     <AppShell
       mode="CUSTOMER"
+      userLabel={session?.label}
       title="My Uniform Orders"
       subtitle="Select a delivered order within 15 days to lodge a return."
       action={
