@@ -43,7 +43,7 @@ def servers(tmp_path_factory):
             "COURIER_ITHINK_URL": f"http://127.0.0.1:{mock_port}/ithink",
             "COURIER_SHIPDELIGHT_URL": f"http://127.0.0.1:{mock_port}/shipdelight",
             "RAZORPAY_API_URL": f"http://127.0.0.1:{mock_port}/razorpay",
-            "JWT_SECRET": "test-jwt-secret",
+            "JWT_SECRET": "test-jwt-secret-at-least-32-bytes-long!",
         }
     )
 
