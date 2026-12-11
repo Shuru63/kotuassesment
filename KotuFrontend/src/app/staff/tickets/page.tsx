@@ -7,8 +7,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
+  Headset,
   Search,
   Sparkles,
+  Warehouse,
 } from "lucide-react";
 import { AppShell } from "@/components/common/AppShell";
 import { ErrorBanner } from "@/components/common/ErrorBanner";
@@ -20,66 +23,83 @@ import { staffService } from "@/services/staff";
 import { StaffRole, Ticket, TicketStatus } from "@/types";
 import { formatPaise, formatShortDate } from "@/utils/format";
 
+interface StageTab {
+  value: "" | TicketStatus;
+  label: string;
+}
+
 interface RoleWorkspaceConfig {
   title: string;
   subtitle: string;
+  bannerText: string;
+  bannerClasses: string;
   defaultStatus: "" | TicketStatus;
   actionableStatus: TicketStatus;
   actionHint: string;
+  tabs: StageTab[];
 }
 
 const ROLE_WORKSPACES: Record<StaffRole, RoleWorkspaceConfig> = {
   SUPPORT: {
-    title: "Support Review Queue",
+    title: "Support Triage Desk",
     subtitle:
-      "Review newly lodged parent returns and approve to Warehouse or reject with a note.",
+      "Review parent return reasons, inspect item claims, and approve to Warehouse or reject with a note.",
+    bannerText:
+      "Support Scope: You can approve LODGED tickets to Warehouse or reject them with a mandatory note.",
+    bannerClasses: "border-sky-200 bg-sky-50 text-sky-900",
     defaultStatus: "LODGED",
     actionableStatus: "LODGED",
-    actionHint: "Needs Support Review",
+    actionHint: "Review & Approve/Reject",
+    tabs: [
+      { value: "LODGED", label: "Needs Review" },
+      { value: "WAREHOUSE_PENDING", label: "Sent to Warehouse" },
+      { value: "REJECTED", label: "Rejected" },
+      { value: "", label: "All Tickets" },
+    ],
   },
   WAREHOUSE: {
-    title: "Warehouse Inspection Queue",
+    title: "Warehouse & Logistics Desk",
     subtitle:
-      "Compare iThink & ShipDelight courier rates and mark inspected uniforms ready for refund.",
+      "Compare iThink & ShipDelight pickup rates by pincode/weight and mark returned uniforms inspected.",
+    bannerText:
+      "Warehouse Scope: You handle pickup courier rates and quality inspection on WAREHOUSE_PENDING tickets.",
+    bannerClasses: "border-teal-200 bg-teal-50 text-teal-900",
     defaultStatus: "WAREHOUSE_PENDING",
     actionableStatus: "WAREHOUSE_PENDING",
-    actionHint: "Needs Warehouse Inspection",
+    actionHint: "Compare Rates & Inspect",
+    tabs: [
+      { value: "WAREHOUSE_PENDING", label: "Awaiting Inspection" },
+      { value: "TO_BE_REFUNDED", label: "Inspected (To Refund)" },
+      { value: "CLOSED", label: "Completed" },
+      { value: "", label: "All Tickets" },
+    ],
   },
   ADMIN: {
-    title: "Admin Refund Console",
+    title: "Admin Finance & Operations",
     subtitle:
-      "Issue exactly-once Razorpay refunds and oversee every return stage.",
+      "Execute exactly-once Razorpay GST refunds and oversee every return across Support and Warehouse.",
+    bannerText:
+      "Admin Scope: Full pipeline visibility, stage overrides, GST audit logs, and exclusive Razorpay refund payout.",
+    bannerClasses: "border-emerald-200 bg-emerald-50 text-emerald-900",
     defaultStatus: "TO_BE_REFUNDED",
     actionableStatus: "TO_BE_REFUNDED",
-    actionHint: "Ready for Refund Payout",
+    actionHint: "Issue Razorpay Refund",
+    tabs: [
+      { value: "TO_BE_REFUNDED", label: "Ready for Refund" },
+      { value: "LODGED", label: "Lodged" },
+      { value: "WAREHOUSE_PENDING", label: "Warehouse" },
+      { value: "CLOSED", label: "Closed" },
+      { value: "REJECTED", label: "Rejected" },
+      { value: "", label: "All Tickets" },
+    ],
   },
 };
-
-const PIPELINE_STAGES: { value: "" | TicketStatus; label: string }[] = [
-  { value: "", label: "All Tickets" },
-  { value: "LODGED", label: "Lodged" },
-  { value: "WAREHOUSE_PENDING", label: "Warehouse" },
-  { value: "TO_BE_REFUNDED", label: "To Refund" },
-  { value: "CLOSED", label: "Closed" },
-  { value: "REJECTED", label: "Rejected" },
-];
 
 export default function StaffTicketsPage() {
   const router = useRouter();
   const { session } = useAuthSession("STAFF");
-
-  const workspace = useMemo<RoleWorkspaceConfig>(() => {
-    if (session?.role && ROLE_WORKSPACES[session.role]) {
-      return ROLE_WORKSPACES[session.role];
-    }
-    return {
-      title: "Return Tickets",
-      subtitle: "Review parent requests, compare courier rates, and process refunds.",
-      defaultStatus: "",
-      actionableStatus: "LODGED",
-      actionHint: "Action Needed",
-    };
-  }, [session?.role]);
+  const role: StaffRole = session?.role ?? "SUPPORT";
+  const workspace = ROLE_WORKSPACES[role];
 
   const [status, setStatus] = useState<"" | TicketStatus | null>(null);
   const [queryInput, setQueryInput] = useState("");
@@ -93,7 +113,6 @@ export default function StaffTicketsPage() {
 
   const pageSize = 20;
 
-  // Set role-specific default queue once session role is resolved
   useEffect(() => {
     if (session?.role && status === null) {
       setStatus(ROLE_WORKSPACES[session.role]?.defaultStatus ?? "");
@@ -114,9 +133,9 @@ export default function StaffTicketsPage() {
           page,
           page_size: pageSize,
         }),
-        ...PIPELINE_STAGES.map((st) =>
+        ...workspace.tabs.map((tab) =>
           staffService.listTickets(session.token, {
-            status: st.value || undefined,
+            status: tab.value || undefined,
             page: 1,
             page_size: 1,
           })
@@ -127,8 +146,8 @@ export default function StaffTicketsPage() {
       setTotal(listRes.total);
 
       const nextCounts: Record<string, number> = {};
-      PIPELINE_STAGES.forEach((st, idx) => {
-        nextCounts[st.value || "ALL"] = countRes[idx]?.total ?? 0;
+      workspace.tabs.forEach((tab, idx) => {
+        nextCounts[tab.value || "ALL"] = countRes[idx]?.total ?? 0;
       });
       setStageCounts(nextCounts);
     } catch (err) {
@@ -140,7 +159,7 @@ export default function StaffTicketsPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeQuery, activeStatus, page, router, session, status]);
+  }, [activeQuery, activeStatus, page, router, session, status, workspace.tabs]);
 
   useEffect(() => {
     loadTickets();
@@ -148,6 +167,12 @@ export default function StaffTicketsPage() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const totalAllCount = stageCounts["ALL"] ?? 0;
+
+  const RoleIcon = useMemo(() => {
+    if (role === "WAREHOUSE") return Warehouse;
+    if (role === "ADMIN") return CreditCard;
+    return Headset;
+  }, [role]);
 
   return (
     <AppShell
@@ -157,21 +182,35 @@ export default function StaffTicketsPage() {
       title={workspace.title}
       subtitle={workspace.subtitle}
     >
-      {/* Role-aware pipeline summary cards */}
-      <div className="mb-5 grid grid-cols-2 xs:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        {PIPELINE_STAGES.map((stage) => {
-          const countKey = stage.value || "ALL";
+      {/* Role identity & permission banner */}
+      <div
+        className={`mb-4 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs font-medium ${workspace.bannerClasses}`}
+      >
+        <RoleIcon className="h-4 w-4 shrink-0 mt-0.5" />
+        <span>{workspace.bannerText}</span>
+      </div>
+
+      {/* Role-specific stage cards */}
+      <div
+        className={`mb-5 grid gap-2.5 ${
+          workspace.tabs.length <= 4
+            ? "grid-cols-2 sm:grid-cols-4"
+            : "grid-cols-2 xs:grid-cols-3 lg:grid-cols-6"
+        }`}
+      >
+        {workspace.tabs.map((tab) => {
+          const countKey = tab.value || "ALL";
           const count = stageCounts[countKey];
-          const isSelected = activeStatus === stage.value;
+          const isSelected = activeStatus === tab.value;
           const isMyQueue =
-            stage.value !== "" && stage.value === workspace.actionableStatus;
+            tab.value !== "" && tab.value === workspace.actionableStatus;
           return (
             <button
-              key={stage.label}
+              key={tab.label}
               type="button"
               onClick={() => {
                 setPage(1);
-                setStatus(stage.value);
+                setStatus(tab.value);
               }}
               className={`rounded-xl border p-3 text-left transition ${
                 isSelected
@@ -187,7 +226,7 @@ export default function StaffTicketsPage() {
                     isSelected ? "text-amber-300" : "text-slate-500"
                   }`}
                 >
-                  {stage.label}
+                  {tab.label}
                 </span>
                 {isMyQueue && (
                   <Sparkles
@@ -257,7 +296,7 @@ export default function StaffTicketsPage() {
           <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-500" />
           <p className="mt-2.5 text-sm font-semibold text-slate-800">
             No tickets in{" "}
-            {PIPELINE_STAGES.find((s) => s.value === activeStatus)?.label ||
+            {workspace.tabs.find((s) => s.value === activeStatus)?.label ||
               "this view"}
           </p>
           <p className="mt-1 text-xs text-slate-500">
@@ -280,10 +319,15 @@ export default function StaffTicketsPage() {
         </div>
       ) : (
         <>
-          {/* Mobile & small tablet card list */}
+          {/* Mobile card list tailored per role */}
           <div className="space-y-3 md:hidden">
             {items.map((t) => {
               const needsAction = t.status === workspace.actionableStatus;
+              const units =
+                t.total_units ??
+                t.items.reduce((sum, item) => sum + item.quantity, 0);
+              const weightGrams = t.package_weight_grams ?? 500 * units;
+
               return (
                 <Link
                   key={t.id}
@@ -299,9 +343,17 @@ export default function StaffTicketsPage() {
                       <span className="text-sm font-bold text-[#0F2A44] break-words">
                         #{t.id} · {t.order_name || `Order ${t.order_id}`}
                       </span>
-                      <p className="mt-0.5 text-xs text-slate-500 break-all">
-                        {t.customer_phone} · {t.reason.replace("_", " ")}
-                      </p>
+                      {role === "WAREHOUSE" ? (
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Pickup: {t.shipping_address?.city || ""}{" "}
+                          {t.shipping_address?.province_code}{" "}
+                          {t.shipping_address?.zip} · {weightGrams}g ({units}u)
+                        </p>
+                      ) : (
+                        <p className="mt-0.5 text-xs text-slate-500 break-all">
+                          {t.customer_phone} · {t.reason.replace("_", " ")}
+                        </p>
+                      )}
                     </div>
                     <StatusBadge status={t.status} />
                   </div>
@@ -315,16 +367,26 @@ export default function StaffTicketsPage() {
                         formatShortDate(t.created_at)
                       )}
                     </span>
-                    <span className="text-sm font-bold text-slate-900 tabular-nums">
-                      {formatPaise(t.refund.amount_paise)}
-                    </span>
+                    {role === "ADMIN" ? (
+                      <span className="text-sm font-bold text-slate-900 tabular-nums">
+                        {formatPaise(t.refund.amount_paise)}
+                      </span>
+                    ) : role === "WAREHOUSE" ? (
+                      <span className="font-mono text-xs font-semibold text-slate-800">
+                        {t.line_items?.[0]?.sku || `${units} item(s)`}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-700">
+                        {units} unit(s)
+                      </span>
+                    )}
                   </div>
                 </Link>
               );
             })}
           </div>
 
-          {/* Tablet & Laptop table view */}
+          {/* Desktop table view tailored per role */}
           <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -332,16 +394,37 @@ export default function StaffTicketsPage() {
                   <tr>
                     <th className="px-4 py-3">Ticket</th>
                     <th className="px-4 py-3">Order</th>
-                    <th className="px-4 py-3">Customer</th>
-                    <th className="px-4 py-3">Reason</th>
-                    <th className="px-4 py-3 text-right">Refund</th>
+                    {role === "WAREHOUSE" ? (
+                      <>
+                        <th className="px-4 py-3">Uniform Items</th>
+                        <th className="px-4 py-3">Pickup Pincode</th>
+                        <th className="px-4 py-3 text-right">Weight</th>
+                      </>
+                    ) : role === "SUPPORT" ? (
+                      <>
+                        <th className="px-4 py-3">Customer</th>
+                        <th className="px-4 py-3">Claim &amp; Reason</th>
+                        <th className="px-4 py-3">Parent Note</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-4 py-3">Customer</th>
+                        <th className="px-4 py-3 text-right">Refund (₹)</th>
+                        <th className="px-4 py-3">Razorpay ID</th>
+                      </>
+                    )}
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Action / Date</th>
+                    <th className="px-4 py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((t) => {
                     const needsAction = t.status === workspace.actionableStatus;
+                    const units =
+                      t.total_units ??
+                      t.items.reduce((sum, item) => sum + item.quantity, 0);
+                    const weightGrams = t.package_weight_grams ?? 500 * units;
+
                     return (
                       <tr
                         key={t.id}
@@ -354,22 +437,63 @@ export default function StaffTicketsPage() {
                         <td className="px-4 py-3.5 font-medium text-slate-900">
                           {t.order_name || `Order ${t.order_id}`}
                         </td>
-                        <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
-                          {t.customer_phone}
-                        </td>
-                        <td className="px-4 py-3.5 text-xs text-slate-700">
-                          {t.reason.replace("_", " ")}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-semibold text-slate-900 tabular-nums">
-                          {formatPaise(t.refund.amount_paise)}
-                        </td>
+
+                        {role === "WAREHOUSE" ? (
+                          <>
+                            <td className="px-4 py-3.5 text-xs text-slate-700">
+                              {t.line_items?.length
+                                ? t.line_items
+                                    .map((li) => `${li.sku || li.title} ×${li.quantity}`)
+                                    .join(", ")
+                                : `${units} unit(s)`}
+                            </td>
+                            <td className="px-4 py-3.5 text-xs font-medium text-slate-700">
+                              {t.shipping_address?.city || ""}{" "}
+                              {t.shipping_address?.province_code}{" "}
+                              <span className="font-mono">
+                                {t.shipping_address?.zip}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                              {weightGrams}g ({units}u)
+                            </td>
+                          </>
+                        ) : role === "SUPPORT" ? (
+                          <>
+                            <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
+                              {t.customer_phone}
+                            </td>
+                            <td className="px-4 py-3.5 text-xs text-slate-700">
+                              <span className="font-semibold">
+                                {t.reason.replace("_", " ")}
+                              </span>{" "}
+                              · {units} unit(s)
+                            </td>
+                            <td className="px-4 py-3.5 text-xs text-slate-500 max-w-[200px] truncate">
+                              {t.note || "—"}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
+                              {t.customer_phone}
+                            </td>
+                            <td className="px-4 py-3.5 text-right font-semibold text-slate-900 tabular-nums">
+                              {formatPaise(t.refund.amount_paise)}
+                            </td>
+                            <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
+                              {t.refund_id || "—"}
+                            </td>
+                          </>
+                        )}
+
                         <td className="px-4 py-3.5">
                           <StatusBadge status={t.status} />
                         </td>
                         <td className="px-4 py-3.5 text-right text-xs whitespace-nowrap">
                           {needsAction ? (
-                            <span className="rounded-md bg-amber-100 px-2 py-1 font-semibold text-amber-900">
-                              Open &amp; Act →
+                            <span className="rounded-md bg-amber-100 px-2.5 py-1 font-semibold text-amber-900">
+                              {workspace.actionHint} →
                             </span>
                           ) : (
                             <span className="text-slate-500">

@@ -72,7 +72,11 @@ async def list_staff_tickets(
     list_stmt = (
         select(Ticket)
         .join(Order, Ticket.order_id == Order.id)
-        .options(selectinload(Ticket.items), selectinload(Ticket.order))
+        .options(
+            selectinload(Ticket.items),
+            selectinload(Ticket.history),
+            selectinload(Ticket.order).selectinload(Order.lines),
+        )
         .order_by(Ticket.created_at.desc(), Ticket.id.desc())
         .offset((page - 1) * capped_page_size)
         .limit(capped_page_size)
@@ -82,7 +86,7 @@ async def list_staff_tickets(
 
     tickets = (await db.scalars(list_stmt)).all()
     return {
-        "items": [serialize_ticket(t, t.order) for t in tickets],
+        "items": [serialize_ticket(t, t.order, include_staff_details=True) for t in tickets],
         "page": page,
         "page_size": capped_page_size,
         "total": total,
@@ -148,7 +152,7 @@ async def transition_ticket(
         db.expire_all()
         updated = await load_ticket_with_relations(db, tid)
         assert updated is not None
-        return serialize_ticket(updated, updated.order)
+        return serialize_ticket(updated, updated.order, include_staff_details=True)
 
 
 async def get_ticket_courier_rates(ticket_id: str, db: AsyncSession) -> dict[str, Any]:
@@ -288,7 +292,7 @@ async def issue_ticket_refund(
 
                 updated = await load_ticket_with_relations(db, tid)
                 assert updated is not None
-                ticket_payload = serialize_ticket(updated, updated.order)
+                ticket_payload = serialize_ticket(updated, updated.order, include_staff_details=True)
 
                 db.add(
                     IdempotencyRecord(

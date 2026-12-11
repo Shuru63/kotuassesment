@@ -59,7 +59,28 @@ def compute_line_eligibility(
     return returnable_quantity, True, None
 
 
-def serialize_ticket(ticket: Ticket, order: Order | None = None) -> dict[str, Any]:
+def serialize_ticket(
+    ticket: Ticket,
+    order: Order | None = None,
+    *,
+    include_staff_details: bool = False,
+) -> dict[str, Any]:
+    total_units = sum(item.quantity for item in ticket.items)
+    lines_by_id = {ln.id: ln for ln in order.lines} if order is not None else {}
+
+    line_items_out = []
+    for item in ticket.items:
+        ln = lines_by_id.get(item.line_item_id)
+        line_items_out.append(
+            {
+                "line_item_id": item.line_item_id,
+                "sku": ln.sku if ln else None,
+                "title": ln.title if ln else f"Item #{item.line_item_id}",
+                "product_type": ln.product_type if ln else None,
+                "quantity": item.quantity,
+            }
+        )
+
     data: dict[str, Any] = {
         "id": ticket.id,
         "order_id": ticket.order_id,
@@ -70,6 +91,9 @@ def serialize_ticket(ticket: Ticket, order: Order | None = None) -> dict[str, An
             {"line_item_id": item.line_item_id, "quantity": item.quantity}
             for item in ticket.items
         ],
+        "line_items": line_items_out,
+        "total_units": total_units,
+        "package_weight_grams": 500 * total_units,
         "refund": {
             "amount_paise": ticket.refund_amount_paise,
             "lines": ticket.refund_lines_json,
@@ -88,6 +112,18 @@ def serialize_ticket(ticket: Ticket, order: Order | None = None) -> dict[str, An
             "city": order.shipping_city,
             "zip": order.shipping_zip,
         }
+    if include_staff_details:
+        data["status_history"] = [
+            {
+                "from_status": h.from_status,
+                "to_status": h.to_status,
+                "actor_role": h.actor_role,
+                "actor_id": h.actor_id,
+                "note": h.note,
+                "created_at": iso_utc(h.created_at),
+            }
+            for h in ticket.history
+        ]
     return data
 
 
@@ -96,7 +132,8 @@ async def load_ticket_with_relations(session: AsyncSession, ticket_id: int) -> T
         select(Ticket)
         .options(
             selectinload(Ticket.items),
-            selectinload(Ticket.order),
+            selectinload(Ticket.history),
+            selectinload(Ticket.order).selectinload(Order.lines),
         )
         .where(Ticket.id == ticket_id)
     )

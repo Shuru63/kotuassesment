@@ -29,7 +29,10 @@ _order_locks = KeyedLockMap()
 async def list_customer_tickets(principal: Principal, db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
     stmt = (
         select(Ticket)
-        .options(selectinload(Ticket.items), selectinload(Ticket.order))
+        .options(
+            selectinload(Ticket.items),
+            selectinload(Ticket.order).selectinload(Order.lines),
+        )
         .where(Ticket.customer_phone == principal.phone)
         .order_by(Ticket.created_at.desc(), Ticket.id.desc())
     )
@@ -199,4 +202,4 @@ async def get_ticket_detail(ticket_id: str, principal: Principal, db: AsyncSessi
     if principal.is_customer and ticket.customer_phone != principal.phone:
         raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
 
-    return serialize_ticket(ticket, ticket.order)
+    return serialize_ticket(ticket, ticket.order, include_staff_details=principal.is_staff)

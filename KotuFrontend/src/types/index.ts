@@ -62,6 +62,23 @@ export interface RefundLine {
   igst_paise: number;
 }
 
+export interface TicketLineItemDetail {
+  line_item_id: number;
+  sku?: string | null;
+  title: string;
+  product_type?: string | null;
+  quantity: number;
+}
+
+export interface TicketAuditEntry {
+  from_status: TicketStatus | null;
+  to_status: TicketStatus;
+  actor_role: string;
+  actor_id: string;
+  note?: string | null;
+  created_at: string;
+}
+
 export interface Ticket {
   id: number;
   order_id: number;
@@ -71,6 +88,9 @@ export interface Ticket {
   reason: ReturnReason;
   status: TicketStatus;
   items: { line_item_id: number; quantity: number }[];
+  line_items?: TicketLineItemDetail[];
+  total_units?: number;
+  package_weight_grams?: number;
   refund: {
     amount_paise: number;
     lines: RefundLine[];
@@ -81,6 +101,7 @@ export interface Ticket {
   note?: string | null;
   transition_note?: string | null;
   shipping_address?: ShippingAddress;
+  status_history?: TicketAuditEntry[];
 }
 
 export interface CourierRate {
