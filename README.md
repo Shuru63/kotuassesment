@@ -76,3 +76,4 @@ CANDIDATE_URL=http://localhost:8000 MOCK_URL=http://localhost:9100 pytest -q
 - **Exchanges & Courier Pickup Booking:** Only `RETURN` tickets and parallel courier rate comparison (`/rates`) are implemented per `API_CONTRACT.md`; `/pickup` and `/fynd` inventory endpoints are left out of scope.
 - **Live SMS Gateway:** `APP_ENV=test` fixes parent OTPs to `123456`; non-test mode persists a generated 6-digit OTP in `otp_codes` without integrating an external SMS vendor.
 - **Photo Uploads:** Omitted to keep the mobile return flow focused on item selection, GST breakdown accuracy, and status tracking.
+# kotuassesment
