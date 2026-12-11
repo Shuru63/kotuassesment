@@ -9,6 +9,7 @@ import { ErrorBanner } from "@/components/common/ErrorBanner";
 import { LoadingCard } from "@/components/common/LoadingCard";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { GstBreakdownCard } from "@/components/returns/GstBreakdownCard";
+import { StatusTimeline } from "@/components/returns/StatusTimeline";
 import { TicketActionsPanel } from "@/components/staff/TicketActionsPanel";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { ApiError } from "@/services/http";
@@ -131,7 +132,6 @@ export default function StaffTicketDetailPage() {
     <AppShell
       mode="STAFF"
       badge={session?.role}
-      wide
       title={ticket ? `Ticket #${ticket.id}` : "Ticket Details"}
       subtitle={
         ticket
@@ -140,17 +140,21 @@ export default function StaffTicketDetailPage() {
             }`
           : undefined
       }
+      action={
+        <Link
+          href="/staff/tickets"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2A44] hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to queue
+        </Link>
+      }
     >
-      <Link
-        href="/staff/tickets"
-        className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2A44] hover:underline"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to queue
-      </Link>
-
       {loading ? (
-        <LoadingCard count={2} />
+        <div className="grid gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-7"><LoadingCard count={2} /></div>
+          <div className="lg:col-span-5"><LoadingCard count={1} /></div>
+        </div>
       ) : error || !ticket ? (
         <ErrorBanner
           title="Ticket unavailable"
@@ -158,28 +162,30 @@ export default function StaffTicketDetailPage() {
           onRetry={loadTicket}
         />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 pb-8">
-          <div className="space-y-4">
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between">
+        <div className="grid gap-5 lg:grid-cols-12 pb-8 items-start">
+          <div className="lg:col-span-7 space-y-4">
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Status
+                  Ticket Summary
                 </span>
                 <StatusBadge status={ticket.status} />
               </div>
-              <dl className="mt-3 space-y-1.5 text-xs text-slate-600">
-                <div className="flex justify-between">
+              <dl className="mt-3 space-y-2 text-xs text-slate-600">
+                <div className="flex flex-wrap justify-between gap-2">
                   <dt>Reason</dt>
                   <dd className="font-semibold text-slate-900">{ticket.reason}</dd>
                 </div>
                 {ticket.note && (
-                  <div className="flex justify-between gap-4">
+                  <div className="flex flex-wrap justify-between gap-2">
                     <dt>Parent Note</dt>
-                    <dd className="text-right text-slate-900">{ticket.note}</dd>
+                    <dd className="text-right text-slate-900 break-words">
+                      {ticket.note}
+                    </dd>
                   </div>
                 )}
                 {ticket.shipping_address && (
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap justify-between gap-2">
                     <dt>Pickup Location</dt>
                     <dd className="font-medium text-slate-900">
                       {ticket.shipping_address.city || ""}{" "}
@@ -189,14 +195,16 @@ export default function StaffTicketDetailPage() {
                   </div>
                 )}
                 {ticket.refund_id && (
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap justify-between gap-2">
                     <dt>Razorpay Refund ID</dt>
-                    <dd className="font-mono font-semibold text-emerald-700">
+                    <dd className="font-mono font-semibold text-emerald-700 break-all">
                       {ticket.refund_id}
                     </dd>
                   </div>
                 )}
               </dl>
+
+              <StatusTimeline ticket={ticket} />
             </section>
 
             <GstBreakdownCard
@@ -205,7 +213,7 @@ export default function StaffTicketDetailPage() {
             />
           </div>
 
-          <div className="space-y-4">
+          <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
             {actionError && <ErrorBanner title="Action error" message={actionError} />}
             <TicketActionsPanel
               ticket={ticket}

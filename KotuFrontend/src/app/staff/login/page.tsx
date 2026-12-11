@@ -37,8 +37,8 @@ export default function StaffLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] flex flex-col justify-center px-4 py-8">
-      <div className="mx-auto w-full max-w-sm">
+    <div className="min-h-screen bg-[#FAF8F5] flex flex-col justify-center px-4 py-8 sm:px-6">
+      <div className="mx-auto w-full max-w-md">
         <Link
           href="/login"
           className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2A44] hover:underline"
@@ -47,22 +47,22 @@ export default function StaffLoginPage() {
           Back to Parent Portal
         </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F2A44] text-amber-400">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm">
+          <div className="mb-5 flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0F2A44] text-amber-400">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="text-lg font-bold text-[#0F2A44]">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold text-[#0F2A44]">
                 KOTU Staff Console
               </h1>
               <p className="text-xs text-slate-500">
-                Support, Warehouse &amp; Admin sign-in
+                Support, Warehouse &amp; Admin operations sign-in
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-3.5">
+          <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label
                 htmlFor="staff-email"
@@ -71,15 +71,16 @@ export default function StaffLoginPage() {
                 Work Email
               </label>
               <div className="relative mt-1.5">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   id="staff-email"
                   type="email"
+                  autoComplete="email"
                   required
                   placeholder="support@kotu.test"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 pl-10 pr-3 py-2.5 text-sm text-slate-900 focus:border-[#0F2A44] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 pl-10 pr-3 py-2.5 text-sm text-slate-900 focus:border-[#0F2A44] focus:outline-none focus:ring-2 focus:ring-[#0F2A44]/20"
                 />
               </div>
             </div>
@@ -92,15 +93,16 @@ export default function StaffLoginPage() {
                 Password
               </label>
               <div className="relative mt-1.5">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   id="staff-password"
                   type="password"
+                  autoComplete="current-password"
                   required
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 pl-10 pr-3 py-2.5 text-sm text-slate-900 focus:border-[#0F2A44] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 pl-10 pr-3 py-2.5 text-sm text-slate-900 focus:border-[#0F2A44] focus:outline-none focus:ring-2 focus:ring-[#0F2A44]/20"
                 />
               </div>
             </div>
@@ -117,7 +119,7 @@ export default function StaffLoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-[#0F2A44] px-4 py-3 text-sm font-semibold text-white hover:bg-[#1E3A5F] disabled:opacity-50 min-h-[44px]"
+              className="w-full rounded-xl bg-[#0F2A44] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1E3A5F] disabled:opacity-50 min-h-[46px]"
             >
               {loading ? "Signing in…" : "Sign in"}
             </button>
