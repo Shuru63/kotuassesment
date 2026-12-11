@@ -1,12 +1,12 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers import staff_controller
 from app.core.database import get_db
-from app.core.security import Principal, require_staff
+from app.core.security import Principal, require_admin, require_idempotency_key, require_staff
 from app.schemas.staff import TransitionBody
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
@@ -52,7 +52,7 @@ async def get_courier_rates(
 @router.post("/tickets/{ticket_id}/refund")
 async def issue_refund(
     ticket_id: str,
-    request: Request,
-    principal: Principal = Depends(require_staff),
+    principal: Principal = Depends(require_admin),
+    idempotency_key: str = Depends(require_idempotency_key),
 ) -> JSONResponse:
-    return await staff_controller.issue_ticket_refund(ticket_id, request, principal)
+    return await staff_controller.issue_ticket_refund(ticket_id, idempotency_key, principal)

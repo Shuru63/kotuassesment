@@ -2,7 +2,6 @@ import asyncio
 from collections import defaultdict
 from typing import Any
 
-from fastapi import Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -179,16 +178,9 @@ async def _release_refund_lock(tid: int) -> None:
 
 async def issue_ticket_refund(
     ticket_id: str,
-    request: Request,
+    idempotency_key: str,
     principal: Principal,
 ) -> JSONResponse:
-    if principal.role != "ADMIN":
-        raise AppError(403, "FORBIDDEN", "Only ADMIN can issue refunds")
-
-    idempotency_key = (request.headers.get("Idempotency-Key") or "").strip()
-    if not idempotency_key:
-        raise AppError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required")
-
     tid = parse_ticket_id(ticket_id)
     actor_scope_id = f"ticket:{tid}"
     factory = get_session_factory()

@@ -38,8 +38,9 @@ def create_engine_from_url(url: str) -> AsyncEngine:
         kwargs["connect_args"] = {"timeout": 15}
     else:
         kwargs["pool_pre_ping"] = True
-        kwargs["pool_size"] = 20
-        kwargs["max_overflow"] = 20
+        kwargs["pool_size"] = 5
+        kwargs["max_overflow"] = 10
+        kwargs["pool_recycle"] = 300
 
     engine = create_async_engine(url, **kwargs)
 

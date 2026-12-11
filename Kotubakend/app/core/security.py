@@ -102,3 +102,16 @@ async def require_staff(principal: Principal = Depends(get_current_principal)) -
     if not principal.is_staff:
         raise AppError(403, "FORBIDDEN", "Staff access required")
     return principal
+
+
+async def require_admin(principal: Principal = Depends(require_staff)) -> Principal:
+    if principal.role != "ADMIN":
+        raise AppError(403, "FORBIDDEN", "Only ADMIN can perform this action")
+    return principal
+
+
+async def require_idempotency_key(request: Request) -> str:
+    key = (request.headers.get("Idempotency-Key") or "").strip()
+    if not key:
+        raise AppError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required")
+    return key

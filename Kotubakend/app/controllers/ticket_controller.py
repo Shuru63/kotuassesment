@@ -2,7 +2,6 @@ import asyncio
 from collections import defaultdict
 from typing import Any
 
-from fastapi import Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -40,15 +39,11 @@ async def list_customer_tickets(principal: Principal, db: AsyncSession) -> dict[
 
 
 async def create_return_ticket(
-    request: Request,
+    idempotency_key: str,
     body: CreateTicketRequest,
     principal: Principal,
     db: AsyncSession,
 ) -> JSONResponse:
-    idempotency_key = (request.headers.get("Idempotency-Key") or "").strip()
-    if not idempotency_key:
-        raise AppError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required")
-
     if body.type not in VALID_TICKET_TYPES:
         raise AppError(422, "VALIDATION_ERROR", f"Unsupported ticket type: {body.type}")
     if body.reason not in VALID_TICKET_REASONS:

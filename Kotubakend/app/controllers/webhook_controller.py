@@ -120,7 +120,8 @@ def _parse_order_payload(raw_body: bytes) -> tuple[dict[str, Any], list[dict[str
 
         try:
             price_paise = parse_rupees_to_paise(item.get("price"))
-            discount_paise = parse_rupees_to_paise(item.get("total_discount", "0.00"))
+            discount_raw = item.get("total_discount")
+            discount_paise = parse_rupees_to_paise("0.00" if discount_raw is None else discount_raw)
         except ValueError as exc:
             raise AppError(400, "INVALID_PAYLOAD", f"Invalid money amount in line_items[{idx}]: {exc}") from exc
 

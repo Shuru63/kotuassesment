@@ -1,12 +1,12 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers import ticket_controller
 from app.core.database import get_db
-from app.core.security import Principal, get_current_principal, require_customer
+from app.core.security import Principal, get_current_principal, require_customer, require_idempotency_key
 from app.schemas.ticket import CreateTicketRequest
 
 router = APIRouter(prefix="/api", tags=["tickets"])
@@ -22,12 +22,12 @@ async def get_my_tickets(
 
 @router.post("/tickets", status_code=201)
 async def create_ticket(
-    request: Request,
     body: CreateTicketRequest,
     principal: Principal = Depends(require_customer),
+    idempotency_key: str = Depends(require_idempotency_key),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    return await ticket_controller.create_return_ticket(request, body, principal, db)
+    return await ticket_controller.create_return_ticket(idempotency_key, body, principal, db)
 
 
 @router.get("/tickets/{ticket_id}")
