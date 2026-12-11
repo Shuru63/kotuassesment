@@ -2,7 +2,7 @@ import hmac
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -12,6 +12,9 @@ from app.core.security import CUSTOMER_ROLE, create_access_token, verify_passwor
 from app.models import OtpCode, StaffUser
 from app.schemas.auth import OtpRequestBody, OtpVerifyBody, StaffLoginBody
 from app.services.phone import normalize_indian_phone
+
+MAX_OTP_ATTEMPTS = 5
+_otp_failures: dict[str, int] = {}
 
 
 async def request_otp(body: OtpRequestBody, db: AsyncSession) -> dict[str, bool]:
@@ -32,6 +35,7 @@ async def request_otp(body: OtpRequestBody, db: AsyncSession) -> dict[str, bool]
         existing.expires_at = expires_at
         existing.updated_at = now
 
+    _otp_failures.pop(phone, None)
     await db.commit()
     return {"sent": True}
 
@@ -51,7 +55,16 @@ async def verify_otp(body: OtpVerifyBody, db: AsyncSession) -> dict[str, str]:
         record = await db.scalar(select(OtpCode).where(OtpCode.phone == phone))
         now = utcnow()
         if record is None or ensure_utc(record.expires_at) < now or not hmac.compare_digest(record.code, submitted_otp):
+            attempts = _otp_failures.get(phone, 0) + 1
+            _otp_failures[phone] = attempts
+            if attempts >= MAX_OTP_ATTEMPTS:
+                await db.execute(delete(OtpCode).where(OtpCode.phone == phone))
+                await db.commit()
+                _otp_failures.pop(phone, None)
             raise AppError(401, "INVALID_OTP", "Invalid or expired OTP code")
+        _otp_failures.pop(phone, None)
+        await db.execute(delete(OtpCode).where(OtpCode.phone == phone))
+        await db.commit()
 
     token = create_access_token(subject=phone, role=CUSTOMER_ROLE, phone=phone)
     return {"token": token}

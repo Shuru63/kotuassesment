@@ -578,3 +578,56 @@ async def test_courier_modes_and_refund_failures_retries_and_concurrency(servers
     assert retry.status_code == 200 and retry.json()["status"] == "CLOSED"
     rzp_calls = [c for c in httpx.get(f"{mock}/__control/calls", timeout=5).json()["calls"] if c["service"] == "razorpay.refund"]
     assert len(rzp_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_same_key_refund_and_concurrent_new_order_webhook(servers):
+    api = servers["api"]
+    mock = servers["mock"]
+    httpx.post(f"{mock}/__control/reset", timeout=5).raise_for_status()
+
+    # Concurrent new-order webhooks with different webhook IDs for the same brand-new order_id
+    oid = 990009009
+    order = _make_order(oid, "9890009009")
+    raw = json.dumps(order, separators=(",", ":")).encode()
+    sig = _sign(raw)
+    async with httpx.AsyncClient(timeout=10) as client:
+        w1, w2 = await asyncio.gather(
+            client.post(
+                f"{api}/api/webhooks/shopify/orders",
+                content=raw,
+                headers={"Content-Type": "application/json", "X-Shopify-Hmac-Sha256": sig, "X-Shopify-Webhook-Id": str(uuid.uuid4())},
+            ),
+            client.post(
+                f"{api}/api/webhooks/shopify/orders",
+                content=raw,
+                headers={"Content-Type": "application/json", "X-Shopify-Hmac-Sha256": sig, "X-Shopify-Webhook-Id": str(uuid.uuid4())},
+            ),
+        )
+    assert w1.status_code == 200 and w2.status_code == 200
+
+    tok = _customer_token(api, "9890009009")
+    sup = _staff_token(api, "support@kotu.test", "Support@123")
+    wh = _staff_token(api, "warehouse@kotu.test", "Warehouse@123")
+    adm = _staff_token(api, "admin@kotu.test", "Admin@123")
+
+    t = httpx.post(
+        f"{api}/api/tickets",
+        headers={"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())},
+        json={"order_id": oid, "type": "RETURN", "reason": "WRONG_SIZE", "items": [{"line_item_id": oid * 10 + 1, "quantity": 1}]},
+    ).json()
+    tid = t["id"]
+    httpx.post(f"{api}/api/staff/tickets/{tid}/transition", headers={"Authorization": f"Bearer {sup}"}, json={"to": "WAREHOUSE_PENDING"}).raise_for_status()
+    httpx.post(f"{api}/api/staff/tickets/{tid}/transition", headers={"Authorization": f"Bearer {wh}"}, json={"to": "TO_BE_REFUNDED"}).raise_for_status()
+
+    # Concurrent refund retries carrying the SAME Idempotency-Key -> both return 200 CLOSED with 1 Razorpay call
+    same_key = str(uuid.uuid4())
+    async with httpx.AsyncClient(timeout=10) as client:
+        r_a, r_b = await asyncio.gather(
+            client.post(f"{api}/api/staff/tickets/{tid}/refund", headers={"Authorization": f"Bearer {adm}", "Idempotency-Key": same_key}),
+            client.post(f"{api}/api/staff/tickets/{tid}/refund", headers={"Authorization": f"Bearer {adm}", "Idempotency-Key": same_key}),
+        )
+    assert r_a.status_code == 200 and r_b.status_code == 200
+    assert r_a.json()["refund_id"] == r_b.json()["refund_id"]
+    rzp_calls = [c for c in httpx.get(f"{mock}/__control/calls", timeout=5).json()["calls"] if c["service"] == "razorpay.refund"]
+    assert len(rzp_calls) == 1

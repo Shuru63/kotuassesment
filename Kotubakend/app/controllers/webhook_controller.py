@@ -13,9 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import AppError
+from app.core.locks import KeyedLockMap
 from app.models import Order, OrderLine, TicketItem, WebhookDelivery
 from app.services.money import parse_rupees_to_paise
 from app.services.phone import normalize_indian_phone
+
+_webhook_order_locks = KeyedLockMap()
 
 
 def _parse_iso_datetime(value: Any, field_name: str, *, allow_none: bool = False) -> datetime | None:
@@ -168,75 +171,79 @@ async def handle_shopify_order_webhook(request: Request, db: AsyncSession) -> di
     order_id = order_data["id"]
 
     webhook_id = request.headers.get("X-Shopify-Webhook-Id")
-    if webhook_id:
-        webhook_id = webhook_id.strip()
-        existing_delivery = await db.scalar(
-            select(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
-        )
-        if existing_delivery is not None:
-            return {"order_id": existing_delivery.order_id, "duplicate": True}
+    webhook_id = webhook_id.strip() if webhook_id else None
 
-        db.add(WebhookDelivery(webhook_id=webhook_id, order_id=order_id, created_at=utcnow()))
-        try:
-            await db.flush()
-        except IntegrityError:
-            await db.rollback()
-            existing_delivery = await db.scalar(
-                select(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
-            )
-            return {
-                "order_id": existing_delivery.order_id if existing_delivery else order_id,
-                "duplicate": True,
-            }
-
-    existing_order = await db.scalar(select(Order).where(Order.id == order_id))
-    now = utcnow()
-
-    if existing_order is None:
-        db.add(Order(**order_data, updated_at=now))
-        for line in parsed_lines:
-            db.add(OrderLine(order_id=order_id, **line))
-    else:
-        for field, value in order_data.items():
-            if field != "id":
-                setattr(existing_order, field, value)
-        existing_order.updated_at = now
-
-        existing_lines_res = await db.scalars(select(OrderLine).where(OrderLine.order_id == order_id))
-        existing_lines = {ln.id: ln for ln in existing_lines_res.all()}
-
-        for line_data in parsed_lines:
-            lid = line_data["id"]
-            if lid in existing_lines:
-                ln = existing_lines[lid]
-                ln.sku = line_data["sku"]
-                ln.title = line_data["title"]
-                ln.product_type = line_data["product_type"]
-                ln.quantity = line_data["quantity"]
-                ln.price_paise = line_data["price_paise"]
-                ln.total_discount_paise = line_data["total_discount_paise"]
-            else:
-                db.add(OrderLine(order_id=order_id, **line_data))
-
-        incoming_ids = {ln["id"] for ln in parsed_lines}
-        for old_id, old_ln in existing_lines.items():
-            if old_id not in incoming_ids:
-                referenced = await db.scalar(
-                    select(TicketItem.id).where(TicketItem.line_item_id == old_id).limit(1)
-                )
-                if referenced is None:
-                    await db.delete(old_ln)
-
-    try:
-        await db.commit()
-    except IntegrityError as exc:
-        await db.rollback()
+    async with _webhook_order_locks.get(order_id):
         if webhook_id:
             existing_delivery = await db.scalar(
                 select(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
             )
             if existing_delivery is not None:
                 return {"order_id": existing_delivery.order_id, "duplicate": True}
-        raise AppError(400, "INVALID_PAYLOAD", "Failed to store order payload") from exc
+
+            db.add(WebhookDelivery(webhook_id=webhook_id, order_id=order_id, created_at=utcnow()))
+            try:
+                await db.flush()
+            except IntegrityError:
+                await db.rollback()
+                existing_delivery = await db.scalar(
+                    select(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
+                )
+                return {
+                    "order_id": existing_delivery.order_id if existing_delivery else order_id,
+                    "duplicate": True,
+                }
+
+        existing_order = await db.scalar(
+            select(Order).where(Order.id == order_id).with_for_update()
+        )
+        now = utcnow()
+
+        if existing_order is None:
+            db.add(Order(**order_data, updated_at=now))
+            for line in parsed_lines:
+                db.add(OrderLine(order_id=order_id, **line))
+        else:
+            for field, value in order_data.items():
+                if field != "id":
+                    setattr(existing_order, field, value)
+            existing_order.updated_at = now
+
+            existing_lines_res = await db.scalars(select(OrderLine).where(OrderLine.order_id == order_id))
+            existing_lines = {ln.id: ln for ln in existing_lines_res.all()}
+
+            for line_data in parsed_lines:
+                lid = line_data["id"]
+                if lid in existing_lines:
+                    ln = existing_lines[lid]
+                    ln.sku = line_data["sku"]
+                    ln.title = line_data["title"]
+                    ln.product_type = line_data["product_type"]
+                    ln.quantity = line_data["quantity"]
+                    ln.price_paise = line_data["price_paise"]
+                    ln.total_discount_paise = line_data["total_discount_paise"]
+                else:
+                    db.add(OrderLine(order_id=order_id, **line_data))
+
+            incoming_ids = {ln["id"] for ln in parsed_lines}
+            for old_id, old_ln in existing_lines.items():
+                if old_id not in incoming_ids:
+                    referenced = await db.scalar(
+                        select(TicketItem.id).where(TicketItem.line_item_id == old_id).limit(1)
+                    )
+                    if referenced is None:
+                        await db.delete(old_ln)
+
+        try:
+            await db.commit()
+        except IntegrityError as exc:
+            await db.rollback()
+            if webhook_id:
+                existing_delivery = await db.scalar(
+                    select(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
+                )
+                if existing_delivery is not None:
+                    return {"order_id": existing_delivery.order_id, "duplicate": True}
+            raise AppError(400, "INVALID_PAYLOAD", "Failed to store order payload") from exc
 
     return {"order_id": order_id, "duplicate": False}

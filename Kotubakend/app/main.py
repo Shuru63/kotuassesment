@@ -8,6 +8,7 @@ from app.core.database import Base, dispose_engine, get_engine, get_session_fact
 from app.core.errors import register_exception_handlers
 from app.core.seed import seed_staff_users
 from app.routers import api_router
+from app.services.http_client import close_http_client, init_http_client
 
 
 @asynccontextmanager
@@ -17,7 +18,9 @@ async def lifespan(_app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
     async with get_session_factory()() as session:
         await seed_staff_users(session)
+    await init_http_client()
     yield
+    await close_http_client()
     await dispose_engine()
 
 

@@ -1,5 +1,3 @@
-import asyncio
-from collections import defaultdict
 from typing import Any
 
 from fastapi.responses import JSONResponse
@@ -10,6 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import ensure_utc, utcnow
 from app.core.errors import AppError
+from app.core.locks import KeyedLockMap
 from app.core.security import Principal
 from app.models import IdempotencyRecord, Order, Ticket, TicketItem, TicketStatusHistory
 from app.schemas.ticket import CreateTicketRequest
@@ -24,7 +23,7 @@ from app.services.ticket_rules import (
     serialize_ticket,
 )
 
-_order_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+_order_locks = KeyedLockMap()
 
 
 async def list_customer_tickets(principal: Principal, db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
@@ -60,7 +59,7 @@ async def create_return_ticket(
     assert principal.phone is not None
     actor_phone = principal.phone
 
-    async with _order_locks[body.order_id]:
+    async with _order_locks.get(body.order_id):
         existing_idem = await db.scalar(
             select(IdempotencyRecord).where(
                 IdempotencyRecord.scope == "create_ticket",

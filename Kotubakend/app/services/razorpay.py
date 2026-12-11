@@ -2,6 +2,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.services.http_client import get_http_client
 
 RAZORPAY_TIMEOUT_SECONDS = 10.0
 
@@ -18,8 +19,8 @@ async def create_razorpay_refund(payment_id: str | None, amount_paise: int, tick
     }
 
     try:
-        async with httpx.AsyncClient(timeout=RAZORPAY_TIMEOUT_SECONDS) as client:
-            resp = await client.post(url, json=payload)
+        async with get_http_client() as client:
+            resp = await client.post(url, json=payload, timeout=RAZORPAY_TIMEOUT_SECONDS)
     except (httpx.TimeoutException, httpx.HTTPError) as exc:
         raise AppError(502, "REFUND_FAILED", f"Razorpay request failed: {exc}") from exc
 

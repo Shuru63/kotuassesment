@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 
 from app.core.config import get_settings
+from app.services.http_client import get_http_client
 
 DELIVERY_PINCODE = "121001"
 COURIER_TIMEOUT_SECONDS = 2.0
@@ -55,7 +56,7 @@ async def compare_courier_rates(pickup_pincode: str, total_units: int) -> dict[s
         "weight_grams": 500 * total_units,
     }
 
-    async with httpx.AsyncClient() as client:
+    async with get_http_client() as client:
         results = await asyncio.gather(
             _fetch_single_courier_rate(client, "ITHINK", settings.courier_ithink_url, payload),
             _fetch_single_courier_rate(client, "SHIPDELIGHT", settings.courier_shipdelight_url, payload),

@@ -72,6 +72,10 @@ export default function StaffTicketDetailPage() {
       );
       setTicket(updated);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/staff/login");
+        return;
+      }
       setActionError(err instanceof ApiError ? err.message : "Transition failed.");
     } finally {
       setBusy(false);
@@ -86,6 +90,10 @@ export default function StaffTicketDetailPage() {
       const res = await staffService.getCourierRates(session.token, ticket.id);
       setRates(res);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/staff/login");
+        return;
+      }
       setActionError(
         err instanceof ApiError ? err.message : "Could not fetch courier rates."
       );
@@ -106,6 +114,10 @@ export default function StaffTicketDetailPage() {
       );
       setTicket(updated);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/staff/login");
+        return;
+      }
       if (err instanceof ApiError && err.code === "REFUND_FAILED") {
         refundIdempotencyRef.current = createUuid();
       }

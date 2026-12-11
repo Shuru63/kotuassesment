@@ -1,5 +1,5 @@
 import asyncio
-from collections import defaultdict
+from datetime import timedelta
 from typing import Any
 
 from fastapi.responses import JSONResponse
@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_session_factory, utcnow
 from app.core.errors import AppError
+from app.core.locks import KeyedLockMap
 from app.core.security import Principal
 from app.models import IdempotencyRecord, Order, Ticket, TicketStatusHistory
 from app.schemas.staff import TransitionBody
@@ -21,7 +22,9 @@ from app.services.ticket_rules import (
     serialize_ticket,
 )
 
-_ticket_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+_ticket_locks = KeyedLockMap()
+_inflight_refunds: dict[tuple[int, str], asyncio.Event] = {}
+STALE_REFUND_LOCK_WINDOW = timedelta(seconds=60)
 
 ALLOWED_TRANSITIONS: dict[tuple[str, str], set[str]] = {
     ("LODGED", "WAREHOUSE_PENDING"): {"SUPPORT", "ADMIN"},
@@ -97,7 +100,7 @@ async def transition_ticket(
 
     tid = parse_ticket_id(ticket_id)
 
-    async with _ticket_locks[tid]:
+    async with _ticket_locks.get(tid):
         ticket = await load_ticket_with_relations(db, tid)
         if ticket is None:
             raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
@@ -122,6 +125,7 @@ async def transition_ticket(
             update(Ticket)
             .where(Ticket.id == tid, Ticket.status == ticket.status)
             .values(status=body.to, transition_note=body.note, updated_at=now)
+            .execution_options(synchronize_session=False)
         )
         res = await db.execute(update_stmt)
         if res.rowcount != 1:
@@ -166,7 +170,7 @@ async def get_ticket_courier_rates(ticket_id: str, db: AsyncSession) -> dict[str
 
 async def _release_refund_lock(tid: int) -> None:
     factory = get_session_factory()
-    async with _ticket_locks[tid]:
+    async with _ticket_locks.get(tid):
         async with factory() as db:
             await db.execute(
                 update(Ticket)
@@ -183,99 +187,121 @@ async def issue_ticket_refund(
 ) -> JSONResponse:
     tid = parse_ticket_id(ticket_id)
     actor_scope_id = f"ticket:{tid}"
+    inflight_key = (tid, idempotency_key)
     factory = get_session_factory()
 
     payment_id: str | None = None
     amount_paise: int = 0
+    done_event = asyncio.Event()
 
-    async with _ticket_locks[tid]:
-        async with factory() as db:
-            existing_idem = await db.scalar(
-                select(IdempotencyRecord).where(
-                    IdempotencyRecord.scope == "refund",
-                    IdempotencyRecord.actor_id == actor_scope_id,
-                    IdempotencyRecord.key == idempotency_key,
-                )
-            )
-            if existing_idem is not None:
-                return JSONResponse(status_code=existing_idem.status_code, content=existing_idem.response_json)
+    while True:
+        wait_event: asyncio.Event | None = None
+        async with _ticket_locks.get(tid):
+            wait_event = _inflight_refunds.get(inflight_key)
+            if wait_event is None:
+                async with factory() as db:
+                    existing_idem = await db.scalar(
+                        select(IdempotencyRecord).where(
+                            IdempotencyRecord.scope == "refund",
+                            IdempotencyRecord.actor_id == actor_scope_id,
+                            IdempotencyRecord.key == idempotency_key,
+                        )
+                    )
+                    if existing_idem is not None:
+                        return JSONResponse(status_code=existing_idem.status_code, content=existing_idem.response_json)
 
-            ticket = await load_ticket_with_relations(db, tid)
-            if ticket is None:
-                raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
+                    ticket = await load_ticket_with_relations(db, tid)
+                    if ticket is None:
+                        raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
 
-            current_status = ticket.status
-            now = utcnow()
-            claim_stmt = (
-                update(Ticket)
-                .where(
-                    Ticket.id == tid,
-                    Ticket.status == "TO_BE_REFUNDED",
-                    Ticket.refund_in_progress.is_(False),
-                )
-                .values(refund_in_progress=True, updated_at=now)
-            )
-            claim_res = await db.execute(claim_stmt)
-            if claim_res.rowcount != 1:
-                await db.rollback()
-                raise AppError(
-                    409,
-                    "INVALID_STATE",
-                    f"Ticket cannot be refunded (current status: {current_status})",
-                )
+                    current_status = ticket.status
+                    now = utcnow()
+                    stale_cutoff = now - STALE_REFUND_LOCK_WINDOW
+                    claim_stmt = (
+                        update(Ticket)
+                        .where(
+                            Ticket.id == tid,
+                            Ticket.status == "TO_BE_REFUNDED",
+                            or_(
+                                Ticket.refund_in_progress.is_(False),
+                                Ticket.updated_at < stale_cutoff,
+                            ),
+                        )
+                        .values(refund_in_progress=True, updated_at=now)
+                        .execution_options(synchronize_session=False)
+                    )
+                    claim_res = await db.execute(claim_stmt)
+                    if claim_res.rowcount != 1:
+                        await db.rollback()
+                        raise AppError(
+                            409,
+                            "INVALID_STATE",
+                            f"Ticket cannot be refunded (current status: {current_status})",
+                        )
 
-            payment_id = ticket.order.razorpay_payment_id
-            amount_paise = ticket.refund_amount_paise
-            await db.commit()
+                    payment_id = ticket.order.razorpay_payment_id
+                    amount_paise = ticket.refund_amount_paise
+                    _inflight_refunds[inflight_key] = done_event
+                    await db.commit()
+                    break
+
+        try:
+            await asyncio.wait_for(wait_event.wait(), timeout=12.0)
+        except asyncio.TimeoutError:
+            raise AppError(409, "INVALID_STATE", "Refund request is still processing")
 
     try:
-        refund_id = await create_razorpay_refund(payment_id, amount_paise, tid)
-    except AppError:
-        await _release_refund_lock(tid)
-        raise
-    except Exception as exc:
-        await _release_refund_lock(tid)
-        raise AppError(502, "REFUND_FAILED", f"Unexpected Razorpay error: {exc}") from exc
+        try:
+            refund_id = await create_razorpay_refund(payment_id, amount_paise, tid)
+        except AppError:
+            await _release_refund_lock(tid)
+            raise
+        except Exception as exc:
+            await _release_refund_lock(tid)
+            raise AppError(502, "REFUND_FAILED", f"Unexpected Razorpay error: {exc}") from exc
 
-    async with _ticket_locks[tid]:
-        async with factory() as db:
-            now = utcnow()
-            await db.execute(
-                update(Ticket)
-                .where(Ticket.id == tid)
-                .values(
-                    status="CLOSED",
-                    refund_id=refund_id,
-                    refund_in_progress=False,
-                    updated_at=now,
+        async with _ticket_locks.get(tid):
+            async with factory() as db:
+                now = utcnow()
+                await db.execute(
+                    update(Ticket)
+                    .where(Ticket.id == tid)
+                    .values(
+                        status="CLOSED",
+                        refund_id=refund_id,
+                        refund_in_progress=False,
+                        updated_at=now,
+                    )
                 )
-            )
-            db.add(
-                TicketStatusHistory(
-                    ticket_id=tid,
-                    from_status="TO_BE_REFUNDED",
-                    to_status="CLOSED",
-                    actor_role=principal.role,
-                    actor_id=principal.email or principal.subject,
-                    note=f"Razorpay refund {refund_id}",
-                    created_at=now,
+                db.add(
+                    TicketStatusHistory(
+                        ticket_id=tid,
+                        from_status="TO_BE_REFUNDED",
+                        to_status="CLOSED",
+                        actor_role=principal.role,
+                        actor_id=principal.email or principal.subject,
+                        note=f"Razorpay refund {refund_id}",
+                        created_at=now,
+                    )
                 )
-            )
-            await db.flush()
+                await db.flush()
 
-            updated = await load_ticket_with_relations(db, tid)
-            assert updated is not None
-            ticket_payload = serialize_ticket(updated, updated.order)
+                updated = await load_ticket_with_relations(db, tid)
+                assert updated is not None
+                ticket_payload = serialize_ticket(updated, updated.order)
 
-            db.add(
-                IdempotencyRecord(
-                    scope="refund",
-                    actor_id=actor_scope_id,
-                    key=idempotency_key,
-                    status_code=200,
-                    response_json=ticket_payload,
-                    created_at=now,
+                db.add(
+                    IdempotencyRecord(
+                        scope="refund",
+                        actor_id=actor_scope_id,
+                        key=idempotency_key,
+                        status_code=200,
+                        response_json=ticket_payload,
+                        created_at=now,
+                    )
                 )
-            )
-            await db.commit()
-            return JSONResponse(status_code=200, content=ticket_payload)
+                await db.commit()
+                return JSONResponse(status_code=200, content=ticket_payload)
+    finally:
+        _inflight_refunds.pop(inflight_key, None)
+        done_event.set()

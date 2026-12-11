@@ -142,6 +142,10 @@ export default function LodgeReturnPage() {
       );
       router.push(`/tickets/${ticket.id}`);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
       setSubmitError(
         err instanceof ApiError
           ? err.message
