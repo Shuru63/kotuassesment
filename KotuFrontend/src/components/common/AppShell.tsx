@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, PackageCheck, ShieldCheck } from "lucide-react";
-import { clearStoredSession } from "@/lib/api";
+import { clearStoredSession } from "@/utils/session";
 
 interface AppShellProps {
   title?: string;

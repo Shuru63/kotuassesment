@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, LockKeyhole, Phone, ShieldCheck } from "lucide-react";
-import { ApiError, api, setStoredSession } from "@/lib/api";
+import { authService } from "@/services/auth";
+import { ApiError } from "@/services/http";
+import { setStoredSession } from "@/utils/session";
 
 export default function ParentLoginPage() {
   const router = useRouter();
@@ -20,14 +22,12 @@ export default function ParentLoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await api.requestOtp(phone.trim());
+      await authService.requestOtp(phone.trim());
       setStep("OTP");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Could not send OTP. Please try again.");
-      }
+      setError(
+        err instanceof ApiError ? err.message : "Could not send OTP. Please try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -39,7 +39,7 @@ export default function ParentLoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await api.verifyOtp(phone.trim(), otp.trim());
+      const res = await authService.verifyOtp(phone.trim(), otp.trim());
       setStoredSession({
         token: res.token,
         mode: "CUSTOMER",
@@ -47,11 +47,9 @@ export default function ParentLoginPage() {
       });
       router.push("/orders");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("OTP verification failed.");
-      }
+      setError(
+        err instanceof ApiError ? err.message : "OTP verification failed."
+      );
     } finally {
       setLoading(false);
     }
@@ -143,7 +141,11 @@ export default function ParentLoginPage() {
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Sent to <span className="font-medium text-slate-700">{phone}</span>.
-                  In test mode use <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">123456</code>.
+                  In test mode use{" "}
+                  <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">
+                    123456
+                  </code>
+                  .
                 </p>
                 <div className="relative mt-2">
                   <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

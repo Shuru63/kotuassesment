@@ -1,5 +1,5 @@
-import { formatPaise } from "@/lib/gst";
-import { RefundLine } from "@/lib/types";
+import { RefundLine } from "@/types";
+import { formatPaise } from "@/utils/format";
 
 interface GstBreakdownCardProps {
   totalPaise: number;

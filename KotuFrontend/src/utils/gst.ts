@@ -1,17 +1,9 @@
-import { OrderLine, RefundLine } from "./types";
+import { OrderLine, RefundLine } from "@/types";
 
 const GST_THRESHOLD_PAISE = 250_000;
 
 export function roundHalfUpDiv(numerator: number, denominator: number): number {
   return Math.floor((numerator * 2 + denominator) / (2 * denominator));
-}
-
-export function formatPaise(paise: number): string {
-  const rupees = (paise / 100).toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `₹${rupees}`;
 }
 
 export function previewLineRefund(
@@ -26,6 +18,7 @@ export function previewLineRefund(
   ) {
     return null;
   }
+
   const discount = line.total_discount_paise ?? 0;
   const linePaid = Math.max(0, line.price_paise * line.quantity - discount);
   const amount = roundHalfUpDiv(linePaid * returnQuantity, line.quantity);

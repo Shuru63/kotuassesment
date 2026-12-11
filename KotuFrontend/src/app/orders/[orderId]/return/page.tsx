@@ -3,12 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { AlertCircle, ArrowLeft, Check, Minus, Plus } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
-import { GstBreakdownCard } from "@/components/GstBreakdownCard";
-import { ApiError, api, createUuid, getStoredSession } from "@/lib/api";
-import { previewLineRefund } from "@/lib/gst";
-import { Order, RefundLine, ReturnReason } from "@/lib/types";
+import { ArrowLeft, Check, Minus, Plus } from "lucide-react";
+import { AppShell } from "@/components/common/AppShell";
+import { ErrorBanner } from "@/components/common/ErrorBanner";
+import { LoadingCard } from "@/components/common/LoadingCard";
+import { GstBreakdownCard } from "@/components/returns/GstBreakdownCard";
+import { useAuthSession } from "@/hooks/useAuthSession";
+import { ApiError } from "@/services/http";
+import { orderService } from "@/services/orders";
+import { ticketService } from "@/services/tickets";
+import { Order, RefundLine, ReturnReason } from "@/types";
+import { createUuid } from "@/utils/format";
+import { previewLineRefund } from "@/utils/gst";
 
 const REASONS: { value: ReturnReason; label: string }[] = [
   { value: "WRONG_SIZE", label: "Wrong Size" },
@@ -21,6 +27,7 @@ export default function LodgeReturnPage() {
   const params = useParams<{ orderId: string }>();
   const router = useRouter();
   const orderIdNum = Number(params.orderId);
+  const { session } = useAuthSession("CUSTOMER");
 
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,19 +39,14 @@ export default function LodgeReturnPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Stable idempotency key per return selection prevents duplicate tickets on double-taps or retries
   const idempotencyKeyRef = useRef<string>(createUuid());
 
   const loadOrder = useCallback(async () => {
-    const session = getStoredSession();
-    if (!session || session.mode !== "CUSTOMER") {
-      router.replace("/login");
-      return;
-    }
+    if (!session) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await api.getMyOrders(session.token);
+      const res = await orderService.getMyOrders(session.token);
       const found = res.orders.find((o) => o.order_id === orderIdNum) || null;
       if (!found) {
         setError("Order not found for your account.");
@@ -56,7 +58,6 @@ export default function LodgeReturnPage() {
             initQty[ln.line_item_id] = 0;
           }
         }
-        // Pre-select the first eligible item with qty 1 for fast 1-tap flow
         const firstEligible = found.lines.find(
           (l) => l.eligible && l.returnable_quantity > 0
         );
@@ -74,7 +75,7 @@ export default function LodgeReturnPage() {
     } finally {
       setLoading(false);
     }
-  }, [orderIdNum, router]);
+  }, [orderIdNum, router, session]);
 
   useEffect(() => {
     loadOrder();
@@ -123,17 +124,12 @@ export default function LodgeReturnPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!order || submitting || selectedItems.length === 0) return;
-    const session = getStoredSession();
-    if (!session) {
-      router.replace("/login");
-      return;
-    }
+    if (!order || !session || submitting || selectedItems.length === 0) return;
 
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const ticket = await api.createTicket(
+      const ticket = await ticketService.createTicket(
         session.token,
         {
           order_id: order.order_id,
@@ -146,11 +142,11 @@ export default function LodgeReturnPage() {
       );
       router.push(`/tickets/${ticket.id}`);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setSubmitError(err.message);
-      } else {
-        setSubmitError("Could not lodge return. Tap submit again to retry safely.");
-      }
+      setSubmitError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not lodge return. Tap submit again to retry safely."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -171,22 +167,13 @@ export default function LodgeReturnPage() {
       </Link>
 
       {loading ? (
-        <div className="h-48 rounded-2xl border border-slate-200 bg-white animate-pulse" />
+        <LoadingCard count={2} />
       ) : error || !order ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
-            <div>
-              <p className="font-semibold">{error || "Order unavailable"}</p>
-              <Link
-                href="/orders"
-                className="mt-2 inline-block text-xs font-semibold underline"
-              >
-                Return to My Orders
-              </Link>
-            </div>
-          </div>
-        </div>
+        <ErrorBanner
+          title="Order unavailable"
+          message={error || "Order not found."}
+          onRetry={loadOrder}
+        />
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 pb-8">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -205,16 +192,12 @@ export default function LodgeReturnPage() {
                         : "border-slate-200 bg-white"
                     } ${!line.eligible ? "opacity-60" : ""}`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900">
-                          {line.title}
-                        </p>
-                        <p className="text-[11px] font-mono text-slate-500">
-                          {line.sku} · Returnable: {line.returnable_quantity}
-                        </p>
-                      </div>
-                    </div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {line.title}
+                    </p>
+                    <p className="text-[11px] font-mono text-slate-500">
+                      {line.sku} · Returnable: {line.returnable_quantity}
+                    </p>
 
                     {line.eligible ? (
                       <div className="mt-3 flex items-center justify-between">

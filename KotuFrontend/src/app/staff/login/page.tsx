@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Lock, Mail, ShieldCheck } from "lucide-react";
-import { ApiError, api, setStoredSession } from "@/lib/api";
+import { authService } from "@/services/auth";
+import { ApiError } from "@/services/http";
+import { setStoredSession } from "@/utils/session";
 
 export default function StaffLoginPage() {
   const router = useRouter();
@@ -19,7 +21,7 @@ export default function StaffLoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await api.staffLogin(email.trim(), password);
+      const res = await authService.staffLogin(email.trim(), password);
       setStoredSession({
         token: res.token,
         mode: "STAFF",

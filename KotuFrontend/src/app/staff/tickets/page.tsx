@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
-import { StatusBadge } from "@/components/StatusBadge";
-import { ApiError, api, getStoredSession } from "@/lib/api";
-import { formatPaise } from "@/lib/gst";
-import { StaffRole, Ticket, TicketStatus } from "@/lib/types";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { AppShell } from "@/components/common/AppShell";
+import { ErrorBanner } from "@/components/common/ErrorBanner";
+import { LoadingCard } from "@/components/common/LoadingCard";
+import { StatusBadge } from "@/components/common/StatusBadge";
+import { useAuthSession } from "@/hooks/useAuthSession";
+import { ApiError } from "@/services/http";
+import { staffService } from "@/services/staff";
+import { Ticket, TicketStatus } from "@/types";
+import { formatPaise } from "@/utils/format";
 
 const STATUS_OPTIONS: { value: "" | TicketStatus; label: string }[] = [
   { value: "", label: "All" },
@@ -21,7 +25,7 @@ const STATUS_OPTIONS: { value: "" | TicketStatus; label: string }[] = [
 
 export default function StaffTicketsPage() {
   const router = useRouter();
-  const [role, setRole] = useState<StaffRole | undefined>(undefined);
+  const { session } = useAuthSession("STAFF");
   const [status, setStatus] = useState<"" | TicketStatus>("");
   const [queryInput, setQueryInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
@@ -34,16 +38,11 @@ export default function StaffTicketsPage() {
   const pageSize = 20;
 
   const loadTickets = useCallback(async () => {
-    const session = getStoredSession();
-    if (!session || session.mode !== "STAFF") {
-      router.replace("/staff/login");
-      return;
-    }
-    setRole(session.role);
+    if (!session) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listStaffTickets(session.token, {
+      const res = await staffService.listTickets(session.token, {
         status: status || undefined,
         q: activeQuery || undefined,
         page,
@@ -60,7 +59,7 @@ export default function StaffTicketsPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeQuery, page, router, status]);
+  }, [activeQuery, page, router, session, status]);
 
   useEffect(() => {
     loadTickets();
@@ -71,7 +70,7 @@ export default function StaffTicketsPage() {
   return (
     <AppShell
       mode="STAFF"
-      badge={role}
+      badge={session?.role}
       wide
       title="Return Tickets"
       subtitle="Review parent requests, compare courier rates, and process refunds."
@@ -125,30 +124,9 @@ export default function StaffTicketsPage() {
       </div>
 
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-24 rounded-2xl border border-slate-200 bg-white animate-pulse"
-            />
-          ))}
-        </div>
+        <LoadingCard count={3} />
       ) : error ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
-            <div>
-              <p className="font-semibold">{error}</p>
-              <button
-                type="button"
-                onClick={loadTickets}
-                className="mt-2 inline-flex items-center gap-1 text-xs font-semibold underline"
-              >
-                <RefreshCw className="h-3 w-3" /> Retry
-              </button>
-            </div>
-          </div>
-        </div>
+        <ErrorBanner message={error} onRetry={loadTickets} />
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
           No tickets match the current filters.

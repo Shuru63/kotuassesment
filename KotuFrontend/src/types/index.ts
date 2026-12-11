@@ -1,11 +1,20 @@
 export type StaffRole = "SUPPORT" | "WAREHOUSE" | "ADMIN";
+
 export type TicketStatus =
   | "LODGED"
   | "WAREHOUSE_PENDING"
   | "TO_BE_REFUNDED"
   | "CLOSED"
   | "REJECTED";
+
 export type ReturnReason = "WRONG_SIZE" | "DEFECTIVE" | "QUALITY_ISSUE" | "OTHER";
+
+export interface AuthSession {
+  token: string;
+  mode: "CUSTOMER" | "STAFF";
+  role?: StaffRole;
+  label?: string;
+}
 
 export interface ApiErrorEnvelope {
   error: {

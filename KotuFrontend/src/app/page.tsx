@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { getStoredSession } from "@/lib/api";
+import { getStoredSession } from "@/utils/session";
 
 export default function HomePage() {
   const router = useRouter();

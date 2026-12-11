@@ -1,4 +1,4 @@
-import { TicketStatus } from "@/lib/types";
+import { TicketStatus } from "@/types";
 
 const STATUS_STYLES: Record<TicketStatus, { label: string; classes: string }> = {
   LODGED: {
