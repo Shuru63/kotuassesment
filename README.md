@@ -41,6 +41,7 @@ docker compose up --build
 - **Web App:** http://localhost:3000 (Parent login `/login`, Staff login `/staff/login`)
 - **Backend API & Swagger Docs:** http://localhost:8000 and http://localhost:8000/docs
 - **Automatic Setup:** `Kotubakend/entrypoint.sh` runs `alembic upgrade head` and seeds the staff accounts (`support@kotu.test`, `warehouse@kotu.test`, `admin@kotu.test`) on startup.
+- **Optional Sample Data:** Populate 20 demo orders and 15 return tickets across all workflow states with `python -m app.core.seed_demo` (run from `Kotubakend/`).
 
 ### 3. Local Development & Testing (Virtual Environment)
 Run backend unit and API edge-case tests inside `Kotubakend/.venv`:
