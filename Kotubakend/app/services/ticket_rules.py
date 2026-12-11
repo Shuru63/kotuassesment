@@ -6,14 +6,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.database import ensure_utc, iso_utc
-from app.models import Order, Ticket, TicketItem
+from app.core.database import ensure_utc, iso_utc
+from app.core.errors import AppError
+from app.models import Order, Ticket
 
 RETURN_WINDOW = timedelta(days=15)
 
 VALID_TICKET_TYPES = {"RETURN"}
 VALID_TICKET_REASONS = {"WRONG_SIZE", "DEFECTIVE", "QUALITY_ISSUE", "OTHER"}
 VALID_TICKET_STATUSES = {"LODGED", "WAREHOUSE_PENDING", "TO_BE_REFUNDED", "CLOSED", "REJECTED"}
+
+
+def parse_ticket_id(raw_id: str) -> int:
+    if not raw_id.isdigit():
+        raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
+    tid = int(raw_id)
+    if tid <= 0:
+        raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
+    return tid
 
 
 def compute_non_rejected_quantities(tickets: list[Ticket]) -> dict[int, int]:

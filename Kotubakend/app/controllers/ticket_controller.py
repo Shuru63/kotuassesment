@@ -2,112 +2,33 @@ import asyncio
 from collections import defaultdict
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.database import ensure_utc, get_db, iso_utc
-from app.errors import AppError
-from app.models import IdempotencyRecord, Order, Ticket, TicketItem, TicketStatusHistory, utcnow
-from app.security import Principal, get_current_principal, require_customer
+from app.core.database import ensure_utc, utcnow
+from app.core.errors import AppError
+from app.core.security import Principal
+from app.models import IdempotencyRecord, Order, Ticket, TicketItem, TicketStatusHistory
+from app.schemas.ticket import CreateTicketRequest
 from app.services.money import calculate_line_refund
-from app.services.tickets import (
+from app.services.ticket_rules import (
     RETURN_WINDOW,
     VALID_TICKET_REASONS,
     VALID_TICKET_TYPES,
-    compute_line_eligibility,
     compute_non_rejected_quantities,
     load_ticket_with_relations,
+    parse_ticket_id,
     serialize_ticket,
 )
-
-router = APIRouter(prefix="/api", tags=["customer"])
 
 _order_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
-class TicketItemInput(BaseModel):
-    line_item_id: int
-    quantity: int
-
-
-class CreateTicketRequest(BaseModel):
-    order_id: int
-    type: str
-    reason: str
-    items: list[TicketItemInput]
-    note: str | None = None
-
-
-@router.get("/me/orders")
-async def get_my_orders(
-    principal: Principal = Depends(require_customer),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, list[dict[str, Any]]]:
-    stmt = (
-        select(Order)
-        .options(
-            selectinload(Order.lines),
-            selectinload(Order.tickets).selectinload(Ticket.items),
-        )
-        .where(Order.phone == principal.phone)
-        .order_by(Order.created_at.desc(), Order.id.desc())
-    )
-    orders = (await db.scalars(stmt)).all()
-    now = utcnow()
-
-    result: list[dict[str, Any]] = []
-    for order in orders:
-        used = compute_non_rejected_quantities(order.tickets)
-        lines_out: list[dict[str, Any]] = []
-        for ln in order.lines:
-            returnable_qty, eligible, reason = compute_line_eligibility(
-                order_delivered_at=order.delivered_at,
-                line_quantity=ln.quantity,
-                used_quantity=used.get(ln.id, 0),
-                now=now,
-            )
-            lines_out.append(
-                {
-                    "line_item_id": ln.id,
-                    "sku": ln.sku,
-                    "title": ln.title,
-                    "product_type": ln.product_type,
-                    "quantity": ln.quantity,
-                    "price_paise": ln.price_paise,
-                    "total_discount_paise": ln.total_discount_paise,
-                    "returnable_quantity": returnable_qty,
-                    "eligible": eligible,
-                    "ineligible_reason": reason,
-                }
-            )
-        result.append(
-            {
-                "order_id": order.id,
-                "name": order.name,
-                "created_at": iso_utc(order.created_at),
-                "delivered_at": iso_utc(order.delivered_at),
-                "shipping_address": {
-                    "province_code": order.shipping_province_code,
-                    "city": order.shipping_city,
-                    "zip": order.shipping_zip,
-                },
-                "lines": lines_out,
-            }
-        )
-
-    return {"orders": result}
-
-
-@router.get("/me/tickets")
-async def get_my_tickets(
-    principal: Principal = Depends(require_customer),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, list[dict[str, Any]]]:
+async def list_customer_tickets(principal: Principal, db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
     stmt = (
         select(Ticket)
         .options(selectinload(Ticket.items), selectinload(Ticket.order))
@@ -118,12 +39,11 @@ async def get_my_tickets(
     return {"items": [serialize_ticket(t, t.order) for t in tickets]}
 
 
-@router.post("/tickets", status_code=201)
-async def create_ticket(
+async def create_return_ticket(
     request: Request,
     body: CreateTicketRequest,
-    principal: Principal = Depends(require_customer),
-    db: AsyncSession = Depends(get_db),
+    principal: Principal,
+    db: AsyncSession,
 ) -> JSONResponse:
     idempotency_key = (request.headers.get("Idempotency-Key") or "").strip()
     if not idempotency_key:
@@ -276,18 +196,8 @@ async def create_ticket(
         return JSONResponse(status_code=201, content=ticket_payload)
 
 
-@router.get("/tickets/{ticket_id}")
-async def get_ticket(
-    ticket_id: str,
-    principal: Principal = Depends(get_current_principal),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
-    if not ticket_id.isdigit():
-        raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
-    tid = int(ticket_id)
-    if tid <= 0:
-        raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")
-
+async def get_ticket_detail(ticket_id: str, principal: Principal, db: AsyncSession) -> dict[str, Any]:
+    tid = parse_ticket_id(ticket_id)
     ticket = await load_ticket_with_relations(db, tid)
     if ticket is None:
         raise AppError(404, "TICKET_NOT_FOUND", "Ticket not found")

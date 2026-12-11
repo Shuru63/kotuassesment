@@ -16,6 +16,7 @@ score_report.json
 KotuFrontend/node_modules/
 KotuFrontend/.next/
 KotuFrontend/out/
+KotuFrontend/tsconfig.tsbuildinfo
 
 # OS / IDE
 .DS_Store

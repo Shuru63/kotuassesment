@@ -3,9 +3,9 @@ import asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_session_factory
+from app.core.database import get_session_factory
+from app.core.security import hash_password
 from app.models import StaffUser
-from app.security import hash_password
 
 SEED_STAFF = [
     ("support@kotu.test", "Support@123", "SUPPORT"),

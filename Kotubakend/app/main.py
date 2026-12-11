@@ -3,17 +3,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import get_settings
-from app.database import Base, dispose_engine, get_engine, get_session_factory
-from app.errors import register_exception_handlers
-from app.routers import auth, customer, health, staff, webhooks
-from app.seed import seed_staff_users
+from app.core.config import get_settings
+from app.core.database import Base, dispose_engine, get_engine, get_session_factory
+from app.core.errors import register_exception_handlers
+from app.core.seed import seed_staff_users
+from app.routers import api_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     engine = get_engine()
-    # Ensure tables exist if launched directly without entrypoint script (e.g. local tests)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with get_session_factory()() as session:
@@ -39,13 +38,7 @@ def create_app() -> FastAPI:
     )
 
     register_exception_handlers(app)
-
-    app.include_router(health.router)
-    app.include_router(webhooks.router)
-    app.include_router(auth.router)
-    app.include_router(customer.router)
-    app.include_router(staff.router)
-
+    app.include_router(api_router)
     return app
 
 

@@ -3,8 +3,7 @@ from typing import Any
 
 import httpx
 
-from app.config import get_settings
-
+from app.core.config import get_settings
 
 DELIVERY_PINCODE = "121001"
 COURIER_TIMEOUT_SECONDS = 2.0
@@ -37,7 +36,12 @@ async def _fetch_single_courier_rate(
 
     rate_paise = data.get("rate_paise")
     eta_days = data.get("eta_days")
-    if not isinstance(rate_paise, int) or isinstance(rate_paise, bool) or not isinstance(eta_days, int) or isinstance(eta_days, bool):
+    if (
+        not isinstance(rate_paise, int)
+        or isinstance(rate_paise, bool)
+        or not isinstance(eta_days, int)
+        or isinstance(eta_days, bool)
+    ):
         return courier_name, None, "ERROR"
 
     return courier_name, {"courier": courier_name, "rate_paise": rate_paise, "eta_days": eta_days}, None
