@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kotu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kotu_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-kotu_returndesk}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kotu} -d ${POSTGRES_DB:-kotu_returndesk}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./Kotubakend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      APP_ENV: ${APP_ENV:-test}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kotu}:${POSTGRES_PASSWORD:-kotu_dev_password}@db:5432/${POSTGRES_DB:-kotu_returndesk}
+      SHOPIFY_WEBHOOK_SECRET: ${SHOPIFY_WEBHOOK_SECRET:-kotu_test_secret}
+      COURIER_ITHINK_URL: ${COURIER_ITHINK_URL:-http://host.docker.internal:9100/ithink}
+      COURIER_SHIPDELIGHT_URL: ${COURIER_SHIPDELIGHT_URL:-http://host.docker.internal:9100/shipdelight}
+      RAZORPAY_API_URL: ${RAZORPAY_API_URL:-http://host.docker.internal:9100/razorpay}
+      JWT_SECRET: ${JWT_SECRET:-kotu-local-dev-jwt-secret-change-me}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ./KotuFrontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
